@@ -31,19 +31,42 @@ const jlptKo = read => read.replace(/、/g, '、 ').split(' ')
   .map(t => kanaKo(t.replace(/\|は/g, 'わ').replace(/\|へ/g, 'え'))).join(' ');
 const jlptSentence = ([front, read, back]) => ({ front, back, pronJa: jlptReading(read), pronKo: jlptKo(read) });
 
+const jlptGrammarCard = (level, [pattern, mean, form, examples]) => {
+  const ex = examples.map(jlptSentence);
+  return {
+    type: 'basic', front: pattern, back: `${mean}\n접속: ${form}`, tags: [level, '문법'],
+    examples: ex, example: exampleText(ex)
+  };
+};
+const jlptSentenceCard = (level, s) => ({ type: 'sentence', ...jlptSentence(s), tags: [level] });
+const jlptCard = (kind, level, item) => (kind === 'jgrammar' ? jlptGrammarCard(level, item) : jlptSentenceCard(level, item));
+
 // kind: 'jgrammar' | 'jsentence'
 async function createJlptDeck(name, kind, level) {
   const list = (await loadJlptData())[JLPT_KINDS[kind].key][level];
   if (!list) throw new Error('unknown level');
   const deck = await Store.addDeck(name);
-  await Store.addCards(deck.id, kind === 'jgrammar'
-    ? list.map(([pattern, mean, form, examples]) => {
-      const ex = examples.map(jlptSentence);
-      return {
-        type: 'basic', front: pattern, back: `${mean}\n접속: ${form}`, tags: [level, '문법'],
-        examples: ex, example: exampleText(ex)
-      };
-    })
-    : list.map(s => ({ type: 'sentence', ...jlptSentence(s), tags: [level] })));
+  await Store.addCards(deck.id, list.map(item => jlptCard(kind, level, item)));
   return deck;
+}
+
+// 이미 만든 JLPT 문법·문장 덱에 나중에 데이터에 추가된 카드를 채워 넣기.
+// 덱 종류는 따로 저장해 두지 않았으므로, 카드 앞면이 데이터의 어느 급수·종류와 겹치는지로 알아낸다
+// (같은 종류·급수의 카드가 JLPT_MATCH_MIN 장 이상 겹치면 그 덱으로 본다).
+// 이미 있는 카드는 건드리지 않으므로 학습 기록은 그대로다.
+const JLPT_MATCH_MIN = 10;
+async function jlptMissing(cards) {
+  const data = await loadJlptData();
+  const has = new Set(cards.map(c => `${c.type}|${c.front}`));
+  const found = [];
+  for (const [kind, { key, unit }] of Object.entries(JLPT_KINDS)) {
+    const type = kind === 'jgrammar' ? 'basic' : 'sentence';
+    for (const level of JLPT_LEVELS) {
+      const list = data[key][level] || [];
+      const missing = list.filter(item => !has.has(`${type}|${item[0]}`));
+      if (list.length - missing.length < JLPT_MATCH_MIN || !missing.length) continue;
+      found.push({ level, unit, cards: missing.map(item => jlptCard(kind, level, item)) });
+    }
+  }
+  return found;
 }

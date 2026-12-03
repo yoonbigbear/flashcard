@@ -668,6 +668,27 @@ async function renderDeck(deckId) {
       onclick: () => go({ deckId, tag, mode: 'sentence' })
     }, `문장 문제 (${sentenceItems(scoped).length})`));
 
+  // JLPT 문법·문장 덱: 데이터에 새로 추가된 카드가 있으면 채워 넣는 버튼을 보여 준다.
+  if (!isReadOnly() && !isVirtualDeck(deckId) && cards.length >= JLPT_MATCH_MIN) {
+    const slot = h('div');
+    $view.append(slot);
+    jlptMissing(cards).then(found => {
+      const n = found.reduce((a, f) => a + f.cards.length, 0);
+      if (!n || !slot.isConnected) return;
+      const what = found.map(f => `${f.level} ${f.unit} ${f.cards.length}개`).join(', ');
+      slot.append(h('button', {
+        class: 'big',
+        onclick: async e => {
+          e.currentTarget.disabled = true;
+          await Store.addCards(deckId, found.flatMap(f => f.cards));
+          toast(`새 카드 ${n}장을 추가했어요`);
+          render();
+        }
+      }, `📥 새로 추가된 JLPT 카드 채우기 (${what})`),
+      h('p', { class: 'hint' }, '이미 있는 카드와 학습 기록은 그대로 두고 새 카드만 더해요.'));
+    }).catch(() => {});
+  }
+
   // 카드 추가 폼 (게스트는 숨김, 모음 덱에서는 추가하지 않는다)
   if (!isReadOnly() && !isVirtualDeck(deckId)) {
     const form = cardForm(isTalkDeck(deck)
