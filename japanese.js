@@ -264,6 +264,8 @@ const JP = (() => {
     ファ: '파', フィ: '피', フェ: '페', フォ: '포', フュ: '퓨',
     ヴァ: '바', ヴィ: '비', ヴェ: '베', ヴォ: '보',
     ウィ: '위', ウェ: '웨', ウォ: '워',
+    クァ: ['과', '콰'], クィ: ['귀', '퀴'], クェ: ['궤', '퀘'], クォ: ['궈', '쿼'],
+    グァ: '과', グィ: '귀', グェ: '궤', グォ: '궈', スィ: '시', ズィ: '지',
     シェ: '셰', ジェ: '제', チェ: '체',
     ツァ: '차', ツィ: '치', ツェ: '체', ツォ: '초', イェ: '예'
   };
@@ -292,11 +294,14 @@ const JP = (() => {
   }
 
   // 한 어절(띄어쓰기 단위)의 가타카나/히라가나를 한글로 바꾼다. 장음(ー)은 적지 않는다.
-  function kanaToHangul(src) {
+  // opts.read: 가타카나 읽기 연습용. 장음 ー 를 '-' 로 남기고(コーヒー → 코-히-),
+  //            か행·た행을 어두에서도 격음으로 적는다.
+  function kanaToHangul(src, opts) {
+    const read = !!(opts && opts.read);
     const s = toKatakana(src);
     let out = '';
     let atStart = true;
-    const pick = v => (Array.isArray(v) ? (atStart ? v[0] : v[1]) : v);
+    const pick = v => (Array.isArray(v) ? (atStart && !read ? v[0] : v[1]) : v);
     const addFinal = (fin, alone) => {
       const last = out[out.length - 1];
       if (isSyllable(last) && !hasFinal(last)) out = out.slice(0, -1) + withFinal(last, fin);
@@ -319,6 +324,7 @@ const JP = (() => {
       } else if (ch === 'ン') {
         addFinal(FINAL_N, 'ㄴ'); i++;
       } else if (ch === 'ー') {
+        if (read) out += '-';
         i++;
       } else if (ch === 'ウ' && isLongU(out)) {
         i++; // おう·うう 처럼 히라가나로 적힌 장음

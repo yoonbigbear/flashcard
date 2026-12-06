@@ -332,7 +332,7 @@ async function renderDecks() {
   }, '+'));
 }
 
-// 덱 종류: 일반 카드 덱 / 대화 스크립트 덱 / 한자 덱(kanji.js) / 대화 질문 덱(talk.js).
+// 덱 종류: 일반 카드 덱 / 대화 스크립트 덱 / 한자 덱(kanji.js) / 대화 질문 덱(talk.js) / 가타카나 단어 덱(katakana.js).
 // JLPT 문법·문장 덱(jlpt.js)은 미리 채운 일반 카드 덱이다.
 // 스크립트 기능은 스크립트 덱에서만 나온다.
 const isScriptDeck = (deck, cards) => deck.kind === 'script' || cards.some(c => c.script);
@@ -346,6 +346,7 @@ function newDeckDialog() {
     h('option', { value: 'jgrammar' }, 'JLPT 문법 덱 (급수별 문법 + 예문)'),
     h('option', { value: 'jsentence' }, 'JLPT 문장 덱 (급수별 어휘 예문)'),
     h('option', { value: 'vocab' }, 'JLPT 단어 덱 (N5~N3, 급수별)'),
+    h('option', { value: 'katakana' }, '가타카나 단어 덱 (외래어 읽기 + 원어)'),
     h('option', { value: 'talk' }, '대화 질문 덱 (일본어 + 영어, 보이스룸용)'));
   // 한자 덱은 급수를 고르면 그 급수의 한자가 미리 채워진다. 이름을 비워 두면 '한자 N5' 처럼 붙인다.
   const level = h('select', { 'aria-label': '한자 급수', hidden: true },
@@ -354,6 +355,9 @@ function newDeckDialog() {
   const vocabLevel = h('select', { 'aria-label': '단어 급수', hidden: true },
     VOCAB_LEVELS.map(([value, label]) => h('option', { value }, label)));
   const kanjiName = () => (level.value ? `한자 ${level.value}` : '');
+  // 가타카나 단어 덱(katakana.js)은 세트(JLPT 급수·게임 용어·특수 표기)를 골라 채운다.
+  const kataSet = h('select', { 'aria-label': '가타카나 세트', hidden: true },
+    KATAKANA_SETS.map(([value, label]) => h('option', { value }, label)));
   // 대화 질문 덱은 기본 질문(주제별 질문·맞장구)을 채우거나 빈 덱으로 시작한다.
   const talkFill = h('select', { 'aria-label': '대화 질문 채우기', hidden: true },
     h('option', { value: '1' }, '기본 질문 55개 채우기 (주제별)'),
@@ -365,18 +369,21 @@ function newDeckDialog() {
   const vocabName = () => (vocabLevel.value ? `단어 ${vocabLevel.value}` : '');
   const presetName = () => (kind.value === 'kanji' ? kanjiName() : kind.value === 'vocab' ? vocabName()
     : kind.value === 'talk' ? '대화 질문'
+    : kind.value === 'katakana' ? katakanaName(kataSet.value)
     : JLPT_KINDS[kind.value] ? jlptName() : '');
   const syncKind = () => {
     level.hidden = kind.value !== 'kanji';
     vocabLevel.hidden = kind.value !== 'vocab';
     jlptLevel.hidden = !JLPT_KINDS[kind.value];
     talkFill.hidden = kind.value !== 'talk';
+    kataSet.hidden = kind.value !== 'katakana';
     name.placeholder = presetName() || '덱 이름';
   };
   kind.addEventListener('change', syncKind);
   level.addEventListener('change', syncKind);
   vocabLevel.addEventListener('change', syncKind);
   jlptLevel.addEventListener('change', syncKind);
+  kataSet.addEventListener('change', syncKind);
 
   let busy = false;
   const create = async () => {
@@ -385,6 +392,7 @@ function newDeckDialog() {
     const isJlpt = !!JLPT_KINDS[kind.value];
     const isVocab = kind.value === 'vocab';
     const isTalk = kind.value === 'talk';
+    const isKata = kind.value === 'katakana';
     const n = name.value.trim() || presetName();
     if (!n) return toast('덱 이름을 입력하세요');
     busy = true;
@@ -394,10 +402,12 @@ function newDeckDialog() {
       if (isJlpt) toast('카드를 채우는 중…');
       if (isVocab && vocabLevel.value) toast('단어를 채우는 중…');
       if (isTalk && talkFill.value) toast('질문을 채우는 중…');
+      if (isKata) toast('단어를 채우는 중…');
       deck = isKanji ? await createKanjiDeck(n, level.value)
         : isJlpt ? await createJlptDeck(n, kind.value, jlptLevel.value)
         : isVocab ? await createVocabDeck(n, vocabLevel.value)
         : isTalk ? await createTalkDeck(n, !!talkFill.value)
+        : isKata ? await createKatakanaDeck(n, kataSet.value)
         : await Store.addDeck(n, kind.value === 'script' ? 'script' : undefined);
     } catch (e) {
       busy = false;
@@ -410,7 +420,7 @@ function newDeckDialog() {
 
   const dlg = h('dialog', { class: 'dialog' },
     h('h2', null, '새 덱'),
-    h('div', { class: 'card-fields' }, name, kind, level, vocabLevel, jlptLevel, talkFill),
+    h('div', { class: 'card-fields' }, name, kind, level, vocabLevel, jlptLevel, talkFill, kataSet),
     h('div', { class: 'row' },
       h('button', { type: 'button', onclick: () => dlg.close() }, '취소'),
       h('button', { type: 'button', class: 'primary', onclick: create }, '만들기')));
