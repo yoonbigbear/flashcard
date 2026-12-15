@@ -53,6 +53,47 @@ function loadKanjiData() {
   return kanjiDataPromise;
 }
 
+const KANJI_CHAR_RE = /[㐀-鿿豈-﫿]/g;
+// 상용한자(2136자) 밖에 있지만 JLPT·일상 단어에 자주 나오는 한자 뜻 보충
+const EXTRA_KANJI_MEANINGS = {
+  飴: '엿 이', 綺: '비단 기', 醤: '장 장', 醬: '장 장', 鹸: '잿물 감', 碗: '사발 완',
+  噛: '씹을 교', 嘘: '거짓말 허', 噌: '된장 증', 鞄: '가방 포', 喧: '시끄러울 훤', 嘩: '시끄러울 화',
+  濡: '젖을 유', 揃: '가지런할 전', 繋: '맬 계', 覗: '엿볼 사', 叩: '두드릴 고', 嬉: '기쁠 희',
+  噂: '소문 준', 賑: '번화할 진', 騙: '속일 편', 逢: '만날 봉', 遥: '멀 요', 這: '길 언',
+  迄: '이를 흘', 紐: '끈 뉴', 絆: '인연 반', 糊: '풀 호', 粥: '죽 죽', 苺: '딸기 매',
+  茄: '가지 가', 葱: '파 총', 蓮: '연꽃 련', 蛙: '개구리 와', 蛸: '문어 초', 蝉: '매미 선',
+  蝶: '나비 접', 蟹: '게 해', 狐: '여우 호', 狸: '너구리 리', 狼: '이리 랑', 雀: '참새 작',
+  鯉: '잉어 리', 鯛: '도미 조', 鮭: '연어 규', 鮪: '참치 유', 鰻: '장어 만', 鼠: '쥐 서',
+  龍: '용 룡', 餃: '만두 교', 饅: '만두 만', 袴: '바지 고', 襖: '미닫이 오', 頁: '쪽 혈'
+};
+
+let kanjiDict = null;
+let kanjiDictPromise = null;
+const isKanjiDictLoaded = () => !!kanjiDict;
+
+function loadKanjiDict() {
+  if (kanjiDict) return Promise.resolve(kanjiDict);
+  if (!kanjiDictPromise) {
+    kanjiDictPromise = loadKanjiData().then(data => {
+      const map = new Map();
+      for (const list of Object.values(data.levels || {})) {
+        for (const [k, mean] of list) {
+          if (k && mean && !map.has(k)) map.set(k, mean);
+        }
+      }
+      for (const [k, mean] of Object.entries(EXTRA_KANJI_MEANINGS)) {
+        if (!map.has(k)) map.set(k, mean);
+      }
+      kanjiDict = map;
+      return map;
+    }).catch(e => {
+      kanjiDictPromise = null;
+      throw e;
+    });
+  }
+  return kanjiDictPromise;
+}
+
 const stockKanjiWords = words => words.map(([w, r, m, k]) => ({ w, r, m, ...(k ? { k } : {}) }));
 
 // 데이터(kanji-data.json)가 바뀌었을 때, 이미 만들어 둔 덱의 카드에 새 예시 단어·음/훈 표시를 반영한다.
@@ -134,10 +175,37 @@ function kanjiInfoNodes(c) {
   ];
 }
 
-// 플래시카드 면: 앞은 한자만 크게, 뒤는 뜻·읽기·단어
+// 카드에 나온 한자를 첫 등장 순서대로 중복 없이 뽑는다.
+// 한자 카드는 맨 위에 자기 뜻이 이미 나오므로, 예시 단어에 쓰인 다른 한자만 모은다.
+function extractCardKanji(card) {
+  if (card.type === 'kanji') {
+    const self = String(card.front || '').trim();
+    const text = kanjiWords(card).map(w => w.w).join(' ');
+    return unique(text.match(KANJI_CHAR_RE) || []).filter(ch => ch !== self);
+  }
+  const text = [card.front, card.back, ...exampleList(card).flatMap(e => [e.front, e.back])]
+    .filter(Boolean).join(' ');
+  return unique(text.match(KANJI_CHAR_RE) || []);
+}
+
+// 뒤집힌 플래시카드 아래에 붙이는 한자별 훈음 목록
+function kanjiGlossNode(card) {
+  if (!kanjiDict) return null;
+  const items = extractCardKanji(card)
+    .map(ch => [ch, kanjiDict.get(ch)])
+    .filter(([, mean]) => !!mean);
+  if (!items.length) return null;
+  return h('div', { class: 'kanji-gloss', 'aria-label': '한자 뜻' },
+    items.map(([ch, mean]) =>
+      h('span', { class: 'kanji-gloss-item' },
+        h('span', { class: 'kanji-gloss-ch', lang: 'ja' }, ch),
+        h('span', { class: 'kanji-gloss-mean', lang: 'ko' }, mean))));
+}
+
+// 플래시카드 면: 앞은 한자만 크게, 뒤는 뜻·읽기·단어·관련 한자 뜻
 function kanjiFaceNodes(card, flipped) {
   return flipped
-    ? [h('div', { class: 'kanji-big small', lang: 'ja' }, card.front), h('div', null, card.back), kanjiInfoNodes(card)]
+    ? [h('div', { class: 'kanji-big small', lang: 'ja' }, card.front), h('div', null, card.back), kanjiInfoNodes(card), kanjiGlossNode(card)]
     : [h('div', { class: 'kanji-big', lang: 'ja' }, card.front)];
 }
 

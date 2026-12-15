@@ -159,21 +159,23 @@ function faceNodes(card, dir, flipped) {
   if (card.type === 'sentence') {
     const q = dir === 'r' ? card.back : card.front;
     return flipped
-      ? [h('div', { class: 'q-small' }, q), h('div', null, dir === 'r' ? card.front : card.back), pronNodes(card)]
+      ? [h('div', { class: 'q-small' }, q), h('div', null, dir === 'r' ? card.front : card.back), pronNodes(card), kanjiGlossNode(card)]
       : [h('div', null, q)];
   }
   if (card.type === 'cloze') {
     return flipped
       ? [h('div', null, clozeNodes(card.front, true)),
          card.back ? h('div', { class: 'q-small' }, card.back) : null,
-         exampleNode(card)]
+         exampleNode(card),
+         kanjiGlossNode(card)]
       : [h('div', null, clozeNodes(card.front, false))];
   }
   const q = dir === 'r' ? card.back : card.front;
   const a = dir === 'r' ? card.front : card.back;
   return flipped
     ? [h('div', { class: 'q-small' }, q), h('div', null, a),
-       card.talk ? talkNodes(card) : card.vocab ? pronNodes(card) : null, exampleNode(card)]
+       card.talk ? talkNodes(card) : card.vocab ? pronNodes(card) : null,
+       exampleNode(card), kanjiGlossNode(card)]
     : [h('div', null, q)];
 }
 
@@ -899,6 +901,7 @@ function flashSession({ items, patchFn, onFinish, label: fixedLabel }) {
   // 전체를 무작위로 섞은 뒤 FLASH_BATCH 장씩 나눠서 학습한다.
   const pool = shuffle(items);
   if (!pool.length) return onFinish();
+  loadKanjiDict().catch(() => {});
   let queue = pool.splice(0, FLASH_BATCH);
   let total = queue.length;
 
@@ -928,13 +931,21 @@ function flashSession({ items, patchFn, onFinish, label: fixedLabel }) {
     const extra = h('div', { class: 'extra-actions', hidden: true }, relBtn, starButton(card, false), flagButton(card, false));
 
     let flipped = false;
+    let flipSeq = 0;
     flipCard.addEventListener('click', () => {
       flipped = !flipped;
+      const seq = ++flipSeq;
       flipCard.classList.toggle('flipped', flipped);
       extra.hidden = !flipped;
-      // replaceChildren 은 null 을 "null" 글자로, 배열을 통째로 문자열로 바꾸므로 h() 처럼 걸러서 넘긴다.
-      flipCard.replaceChildren(...faceNodes(card, dir, flipped).flat(Infinity).filter(n => n != null && n !== false));
+      replaceAll(flipCard, faceNodes(card, dir, flipped));
       buttons.hidden = !flipped;
+      if (flipped && !isKanjiDictLoaded() && extractCardKanji(card).length) {
+        loadKanjiDict().then(() => {
+          if (!flipped || seq !== flipSeq || !flipCard.isConnected) return;
+          const gloss = kanjiGlossNode(card);
+          if (gloss && !flipCard.querySelector('.kanji-gloss')) flipCard.append(gloss);
+        }).catch(() => {});
+      }
     });
 
     const label = fixedLabel || (dir === 'r' ? '뒤 → 앞' : null);
